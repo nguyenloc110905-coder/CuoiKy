@@ -1,0 +1,46 @@
+stateDiagram-v2
+    %% Cấu trúc activity chi tiết hơn với các nhánh
+    [*] --> NhapKho : Xe tải chở hàng đến
+    NhapKho --> PENDING_QC : Lập phiếu nhập kho (InboundOrder)
+
+    state "Nhân viên KCS (QA/QC)" as QA_Process {
+        PENDING_QC --> KiemDinhNgoaiQuan : Lấy mẫu 10%
+        KiemDinhNgoaiQuan --> DanhGiaChatLuong : Đạt tiêu chuẩn?
+        DanhGiaChatLuong --> LoiNgoaiQuan : Không Đạt (Fail)
+        DanhGiaChatLuong --> DatYeuCau : Đạt (Pass)
+    }
+
+    state "Xử lý Phế phẩm" as Scrap_Process {
+        LoiNgoaiQuan --> CapNhatTrangThai_QC_FAILED : DB Update
+        CapNhatTrangThai_QC_FAILED --> ChuyenVeBaiPhePham : Phân luồng vật lý
+    }
+    ChuyenVeBaiPhePham --> [*]
+
+    state "Hệ thống xử lý (Smart Put-away)" as Putaway_Process {
+        DatYeuCau --> PENDING_PUTAWAY : DB Update
+        PENDING_PUTAWAY --> TinhToanPhanBo : Gọi AllocationService.smartPutAway()
+        
+        state "Thuật toán Tham Lam (Greedy)" as GreedyAlgo {
+            TinhToanPhanBo --> LoadBins : Fetch toàn bộ kệ trống
+            LoadBins --> SortBins : Sort theo sức chứa giảm dần
+            SortBins --> KiemTraSucChua : freeSpace = max - current
+            
+            KiemTraSucChua --> ThieuCho : Nếu tổng freeSpace < Yêu cầu
+            KiemTraSucChua --> DuCho : Bắt đầu phân bổ
+            
+            DuCho --> VongLapPhanBo : Trừ dần Qty vào từng Bin
+            VongLapPhanBo --> TaoLôHàng : Generate InventoryBatches
+            TaoLôHàng --> UpdateBins : Cập nhật currentWeight
+        }
+    }
+
+    ThieuCho --> BaoLoiHeThong : Abort & Báo lỗi "Hết chỗ cất"
+    BaoLoiHeThong --> [*]
+
+    state "Thủ kho & Xe nâng" as Storage_Process {
+        UpdateBins --> HienThiKeHoach : Xuất Put-away Plan cho UI
+        HienThiKeHoach --> ThucHienCatKe : Lái xe nâng cất hàng
+        ThucHienCatKe --> COMPLETED : Xác nhận hoàn tất (DB Update)
+    }
+
+    COMPLETED --> [*] : Kết thúc quy trình Nhập

@@ -1,0 +1,120 @@
+classDiagram
+    direction TB
+    %% Lớp Thực thể (Entity Layer)
+    class InboundOrder {
+        -String orderId
+        -String supplier
+        -String sku
+        -int qty
+        -String status
+        -Date createdAt
+        -Date updatedAt
+        -Array putAwayPlan
+        +validateQty(): Boolean
+        +updateStatus(newStatus): void
+    }
+
+    class OutboundOrder {
+        -String orderId
+        -String customer
+        -String sku
+        -int qty
+        -boolean isExport
+        -String status
+        -Array items
+        -Date orderDate
+        -Array extractionPlan
+        +checkCustomsStatus(): Boolean
+        +markAsDispatched(): void
+    }
+
+    class InventoryBatch {
+        -String batchId
+        -String sku
+        -String name
+        -int qty
+        -String binId
+        -Date receivedDate
+        -Date expiryDate
+        -String status
+        +deductQty(amount: int): Boolean
+        +checkExpiry(): String
+    }
+
+    class Bin {
+        -String binId
+        -float maxWeightCapacity
+        -float currentWeight
+        -String zoneId
+        -String status
+        +getFreeSpace(): float
+        +addWeight(amount: float): void
+        +removeWeight(amount: float): void
+    }
+
+    %% Lớp Điều khiển (Control Layer)
+    class AllocationService {
+        -FirestoreTransaction transaction
+        +smartPutAway(orderId: String, items: Array): Plan
+        -calculateFreeSpace(bins: Array): Array
+        -greedyAllocation(qty: int, bins: Array): Array
+    }
+
+    class InventoryService {
+        -FirestoreTransaction transaction
+        +processOutboundFIFO(orderId: String, items: Array): Plan
+        -sortBatchesByDate(batches: Array): Array
+        -applyDeduction(batches: Array, requestedQty: int): Array
+        +checkStockAvailability(sku: String, reqQty: int): Boolean
+    }
+
+    class CustomsService {
+        +fetchPendingDeclarations(): Array
+        +approveClearance(orderId: String): Boolean
+    }
+
+    class QA_Service {
+        +fetchPendingQC(): Array
+        +approveQC(orderId: String, sku: String, qty: int): Boolean
+        +rejectQC(orderId: String, reason: String): Boolean
+    }
+
+    %% Lớp Biên (Boundary / Routes)
+    class InboundRoute {
+        +GET /api/v1/inbound
+        +POST /api/v1/inbound/create
+    }
+
+    class OutboundRoute {
+        +GET /api/v1/outbound
+        +POST /api/v1/outbound/process
+    }
+
+    class QARoute {
+        +GET /api/v1/qa/pending
+        +POST /api/v1/qa/approve
+        +POST /api/v1/qa/reject
+    }
+
+    class CustomsRoute {
+        +GET /api/v1/customs
+        +POST /api/v1/customs/approve
+    }
+
+    %% Mối quan hệ
+    InboundRoute --> QA_Service : Route requests to
+    OutboundRoute --> InventoryService : Uses
+    QARoute --> QA_Service : Uses
+    CustomsRoute --> CustomsService : Uses
+
+    QA_Service --> AllocationService : Triggers Put-away
+    
+    AllocationService "1" *-- "Many" InboundOrder : Read/Update
+    AllocationService "1" *-- "Many" InventoryBatch : Creates
+    AllocationService "1" *-- "Many" Bin : Updates
+
+    InventoryService "1" *-- "Many" OutboundOrder : Read/Update
+    InventoryService "1" *-- "Many" InventoryBatch : Reads & Deducts
+    InventoryService "1" *-- "Many" Bin : Frees space
+
+    CustomsService "1" *-- "Many" OutboundOrder : Updates status

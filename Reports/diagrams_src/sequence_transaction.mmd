@@ -1,0 +1,79 @@
+sequenceDiagram
+    autonumber
+    actor User as Thủ kho (Client)
+    participant UI as Outbound.jsx (React)
+    participant API as OutboundRoute (Express)
+    participant Ctrl as OutboundController
+    participant Svc as InventoryService
+    participant DB as Firestore (Transaction)
+
+    User->>UI: Điền Form (SKU, Qty, isExport) & Nhấn "Xuất Kho"
+    activate UI
+    UI->>UI: Form.validateFields()
+    
+    UI->>API: POST /api/v1/outbound/process (Payload: orderData)
+    activate API
+    API->>Ctrl: processOutbound(req, res)
+    activate Ctrl
+    
+    Ctrl->>Svc: processOutboundFIFO(orderId, items, isExport)
+    activate Svc
+    
+    Svc->>DB: db.runTransaction(async t => {...})
+    activate DB
+    Note over DB: Bắt đầu giao dịch nguyên tử (Pessimistic Locking)
+    
+    DB->>DB: Lock tài nguyên
+    Svc->>DB: t.get(InventoryBatches, where sku == req.sku)
+    DB-->>Svc: QuerySnapshot (List of Batches)
+    
+    Svc->>Svc: let totalAvailable = sum(batches.qty)
+    
+    alt totalAvailable < req.qty
+        Svc-->>DB: Rollback Transaction
+        Svc-->>Ctrl: throw Error("LỖI: Tồn kho chỉ còn " + totalAvailable)
+        Ctrl-->>API: res.status(400).json({error})
+        API-->>UI: 400 Bad Request
+        UI-->>User: Notification.error (Báo lỗi đỏ)
+    else Tồn kho đáp ứng đủ
+        Note over Svc: Bắt đầu Thuật toán FIFO
+        Svc->>Svc: batches.sort(a.receivedDate ASC)
+        
+        loop Cho đến khi gom đủ Qty
+            Svc->>Svc: currentBatch = batches[i]
+            Svc->>Svc: extractQty = min(reqQty, currentBatch.qty)
+            Svc->>Svc: reqQty -= extractQty
+            Svc->>Svc: currentBatch.qty -= extractQty
+            
+            alt currentBatch.qty == 0
+                Svc->>Svc: currentBatch.status = 'Hết Hàng'
+            end
+            
+            Svc->>Svc: Add to ExtractionPlan
+            Svc->>DB: t.update(batchRef, {qty, status})
+            Svc->>DB: t.update(binRef, {currentWeight -= extractQty})
+        end
+        
+        alt isExport == true
+            Svc->>DB: t.set(OutboundOrder, {status: 'CUSTOMS_HOLD'})
+        else isExport == false
+            Svc->>DB: t.set(OutboundOrder, {status: 'READY_FOR_DISPATCH'})
+        end
+        
+        DB-->>Svc: Commit Transaction Success!
+        deactivate DB
+        
+        Svc-->>Ctrl: return {success: true, extractionPlan}
+        deactivate Svc
+        
+        Ctrl-->>API: res.status(200).json(...)
+        deactivate Ctrl
+        
+        API-->>UI: 200 OK
+        deactivate API
+        
+        UI->>UI: setIsModalOpen(false) & resetFields()
+        UI->>UI: fetchData() (Làm mới bảng)
+        UI-->>User: Notification.success + Kế hoạch bốc dỡ
+    end
+    deactivate UI

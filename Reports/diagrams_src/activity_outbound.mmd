@@ -1,0 +1,54 @@
+stateDiagram-v2
+    [*] --> YeuCauXuat : Hệ thống ERP đẩy Lệnh Bán Hàng (Sale Order)
+    YeuCauXuat --> TaoPhieuXuat : Thủ kho nhập SKU, Qty, Customer
+    
+    TaoPhieuXuat --> isExport_Check : Tùy chọn isExport?
+    isExport_Check --> POST_API : Gửi Request (isExport = true/false)
+
+    state "Hệ thống Xử lý & Database Transaction" as FIFO_Engine {
+        POST_API --> KhoaDuLieu : Bắt đầu Firestore Transaction (Locking)
+        KhoaDuLieu --> QuetTonKho : Fetch InventoryBatches theo SKU
+        QuetTonKho --> KiemTraSoLuong : Tổng Qty có đủ đáp ứng?
+        
+        KiemTraSoLuong --> LoiTonKho : Không đủ (Abort Transaction)
+        
+        KiemTraSoLuong --> TinhToanFIFO : Đủ tồn kho. Tiến hành Sort
+        
+        state "Vòng lặp Deduction" as Deduction_Loop {
+            TinhToanFIFO --> LayLoCuNhat : Select Batch có receivedDate min
+            LayLoCuNhat --> TruSoLuong : Qty = Qty - requestedQty
+            TruSoLuong --> ChuyenHetHang : Nếu Qty == 0 -> status="Hết Hàng"
+            ChuyenHetHang --> ChuyenLoTiepTheo : Nếu vẫn thiếu Qty
+            ChuyenLoTiepTheo --> LayLoCuNhat
+        }
+        
+        TruSoLuong --> CommitTransaction : Đã gom đủ số lượng yêu cầu
+        CommitTransaction --> GiaiPhongBin : Giảm currentWeight của Bins
+    }
+
+    LoiTonKho --> TraVeLoi400 : Frontend hiển thị báo lỗi đỏ
+    TraVeLoi400 --> [*]
+
+    state "Xác định Luồng đi" as Routing_Logic {
+        GiaiPhongBin --> KiemTraCờXuatKhau : Check isExport value
+        KiemTraCờXuatKhau --> CUSTOMS_HOLD : True (Gắn cờ Đỏ khóa lô hàng)
+        KiemTraCờXuatKhau --> READY_FOR_DISPATCH : False (Luồng Nội địa)
+    }
+
+    state "Phân hệ Hải Quan (Customs Clearance)" as Customs_Process {
+        CUSTOMS_HOLD --> HienThiUI_HaiQuan : Data xuất hiện trên màn hình Hải Quan
+        HienThiUI_HaiQuan --> KiemTraChungTu : Cán bộ HQ đối chiếu giấy tờ
+        KiemTraChungTu --> KhongHopLe : Reject (Giữ nguyên HOLD)
+        KiemTraChungTu --> ThongQuan : Approve (POST /api/customs/approve)
+    }
+
+    KhongHopLe --> HienThiUI_HaiQuan : Yêu cầu bổ sung chứng từ
+    ThongQuan --> READY_FOR_DISPATCH : Gỡ khóa, chuyển sang Xanh
+
+    state "Vận hành Vật lý (Dispatch)" as Physical_Dispatch {
+        READY_FOR_DISPATCH --> BốcDoTheoKeHoach : Nhân viên cầm máy scan lấy hàng
+        BốcDoTheoKeHoach --> DongGoiXeTai : Packing & Loading
+        DongGoiXeTai --> XacNhanHoanTat : Giao hàng thành công
+    }
+    
+    XacNhanHoanTat --> [*]

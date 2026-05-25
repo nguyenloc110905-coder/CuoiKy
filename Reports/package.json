@@ -1,0 +1,14 @@
+{
+  "name": "wms-reports-generator",
+  "version": "1.0.0",
+  "description": "Generate PNG from Mermaid for WMS Project",
+  "main": "generate_png.js",
+  "scripts": {
+    "build:diagrams": "node generate_png.js"
+  },
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "^10.8.0",
+    "pdf-parse": "^2.4.5",
+    "pdf2json": "^4.0.3"
+  }
+}

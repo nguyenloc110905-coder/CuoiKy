@@ -1,0 +1,58 @@
+flowchart LR
+    %% Định nghĩa Actors
+    Staff(["Thủ kho (Warehouse Staff)"])
+    QA(["Nhân viên KCS (QA/QC)"])
+    Customs(["Hải quan (Customs Officer)"])
+    Admin(["Quản trị viên (Admin)"])
+    SysEngine(["Hệ thống Core (System Engine)"])
+
+    %% Bao đóng toàn bộ Hệ thống để ép dọc Use Case
+    subgraph System ["Hệ thống WMS (Warehouse Management System)"]
+        direction TB
+        
+        UC1("UC01: Lập Phiếu Nhập Kho")
+        UC2("UC02: Phân loại hàng Lỗi/Đạt")
+        UC3("UC03: Chạy Smart Put-away")
+        UC4("UC04: Xác nhận cất hàng lên Kệ")
+
+        UC5("UC05: Lập Lệnh Xuất Kho")
+        UC6("UC06: Chạy thuật toán FIFO")
+        UC7("UC07: Khóa dữ liệu Transaction")
+        UC8("UC08: Khai báo Hải quan")
+        UC9("UC09: Duyệt lệnh Thông quan")
+        UC10("UC10: Xác nhận bốc hàng lên xe")
+
+        UC11("UC11: Xem Dashboard Báo cáo")
+        UC12("UC12: Cảnh báo Tồn kho thấp")
+        
+        %% Ép thứ tự dọc bằng hidden link trong nội bộ (tùy chọn)
+        UC1 ~~~ UC5
+        UC5 ~~~ UC11
+    end
+
+    %% Nối Actors -> Use Cases
+    Staff --> UC1
+    Staff --> UC4
+    Staff --> UC5
+    Staff --> UC10
+
+    QA --> UC2
+    
+    Customs --> UC8
+    Customs --> UC9
+
+    Admin --> UC11
+    Admin --> UC12
+    
+    SysEngine --> UC3
+    SysEngine --> UC6
+    
+    UC1 -.->|"extend"| UC2
+    UC1 -.->|"include"| UC3
+    UC3 -.->|"include"| UC4
+
+    UC5 -.->|"include"| UC6
+    UC6 -.->|"include"| UC7
+    UC5 -.->|"extend"| UC8
+    UC8 -.->|"include"| UC9
+
